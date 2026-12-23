@@ -1,0 +1,116 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper: user sudah login
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    // Helper: ambil profil user
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function userStoreId() {
+      return userDoc().storeId;
+    }
+
+    function userRole() {
+      return userDoc().role;
+    }
+
+    function isOwner() {
+      return isAuth() && userRole() == 'owner';
+    }
+
+    function isAdminOrOwner() {
+      return isAuth() && (userRole() == 'owner' || userRole() == 'admin');
+    }
+
+    function sameStore(storeId) {
+      return isAuth() && userStoreId() == storeId;
+    }
+
+    // Users - hanya bisa baca profil sendiri
+    match /users/{userId} {
+      allow read: if isAuth() && request.auth.uid == userId;
+      allow write: if false; // hanya via Admin SDK / Cloud Functions
+    }
+
+    // Stores
+    match /stores/{storeId} {
+      allow read: if sameStore(storeId);
+      allow write: if isOwner() && sameStore(storeId);
+    }
+
+    // Products
+    match /products/{productId} {
+      allow read: if isAuth() && sameStore(resource.data.storeId);
+      allow create: if isAdminOrOwner() && sameStore(request.resource.data.storeId);
+      allow update: if isAdminOrOwner() && sameStore(resource.data.storeId);
+      allow delete: if false; // soft delete only
+    }
+
+    // Categories
+    match /categories/{categoryId} {
+      allow read: if isAuth() && sameStore(resource.data.storeId);
+      allow write: if isAdminOrOwner() && sameStore(request.resource.data.storeId);
+    }
+
+    // Suppliers
+    match /suppliers/{supplierId} {
+      allow read: if isAuth() && sameStore(resource.data.storeId);
+      allow write: if isAdminOrOwner() && sameStore(request.resource.data.storeId);
+    }
+
+    // Sales - kasir bisa create & read
+    match /sales/{saleId} {
+      allow read: if isAuth() && sameStore(resource.data.storeId);
+      allow create: if isAuth() && sameStore(request.resource.data.storeId);
+      allow update: if isAdminOrOwner() && sameStore(resource.data.storeId);
+      allow delete: if false;
+    }
+
+    // Purchases
+    match /purchases/{purchaseId} {
+      allow read: if isAuth() && sameStore(resource.data.storeId);
+      allow create: if isAdminOrOwner() && sameStore(request.resource.data.storeId);
+      allow update: if isAdminOrOwner() && sameStore(resource.data.storeId);
+      allow delete: if false;
+    }
+
+    // Inventory movements - read only for most, create via transaction
+    match /inventoryMovements/{movementId} {
+      allow read: if isAuth() && sameStore(resource.data.storeId);
+      allow create: if isAuth() && sameStore(request.resource.data.storeId);
+      allow update, delete: if false;
+    }
+
+    // Stock outs
+    match /stockOuts/{stockOutId} {
+      allow read: if isAuth() && sameStore(resource.data.storeId);
+      allow create: if isAdminOrOwner() && sameStore(request.resource.data.storeId);
+      allow update, delete: if false;
+    }
+
+    // Cash transactions
+    match /cashTransactions/{txId} {
+      allow read: if isAdminOrOwner() && sameStore(resource.data.storeId);
+      allow create: if isAuth() && sameStore(request.resource.data.storeId);
+      allow update, delete: if false;
+    }
+
+    // Supplier payments
+    match /supplierPayments/{paymentId} {
+      allow read: if isAdminOrOwner() && sameStore(resource.data.storeId);
+      allow create: if isAdminOrOwner() && sameStore(request.resource.data.storeId);
+      allow update, delete: if false;
+    }
+
+    // Settings
+    match /settings/{storeId} {
+      allow read: if sameStore(storeId);
+      allow write: if isOwner() && sameStore(storeId);
+    }
+  }
+}
